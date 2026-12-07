@@ -2812,6 +2812,24 @@ struct dds_DynamicData_deleter {
 using dds_DynamicData = Resource<::dds_DynamicData, dds_DynamicData_deleter>;
 
 namespace detail {
+template <typename TValue, typename TSet>
+inline ::dds_ReturnCode_t SetDynamicDataValue(
+    ::dds_DynamicData* self, ::dds_TypeKind kind, ::dds_MemberId_t id, TValue* value, TSet set) noexcept {
+	if(kind != TK_SEQUENCE)
+		return set(self, id, value);
+
+	const auto length{::dds_DynamicData_get_item_count(self)};
+	if(id > length)
+		return dds_RETCODE_BAD_PARAMETER;
+	const auto ret{set(self, id, value)};
+	if(ret != dds_RETCODE_OK)
+		return ret;
+	// SDK는 내부 append가 실패해도 OK를 반환할 수 있다.
+	if(id == length && ::dds_DynamicData_get_item_count(self) <= length)
+		return dds_RETCODE_OUT_OF_RESOURCES;
+	return dds_RETCODE_OK;
+}
+
 struct DynamicDataAccess {
 	template <typename TAllocate>
 	static dds_DynamicTypeSupport CreateSupport(TAllocate allocate) {
@@ -2905,6 +2923,47 @@ struct DynamicDataAccess {
 		});
 	}
 
+	static ::dds_ReturnCode_t SetComplexValue(::dds_DynamicData* self,
+	    ::dds_DynamicType* type, ::dds_MemberId_t id, dds_DynamicData& value) noexcept {
+		if(!self || !type || !value)
+			return dds_RETCODE_BAD_PARAMETER;
+		if(self == value.get() || value.GetDeleter()->m_parent)
+			return dds_RETCODE_PRECONDITION_NOT_MET;
+
+		const auto kind{::dds_DynamicType_get_kind(type)};
+		::dds_TypeKind elementKind{};
+		::dds_TypeDescriptor collection{};
+		::dds_MemberDescriptor member{};
+		if(kind == TK_SEQUENCE || kind == TK_ARRAY) {
+			const auto ret{::dds_DynamicType_get_descriptor(type, &collection)};
+			if(ret != dds_RETCODE_OK)
+				return ret;
+			if(collection.element_type)
+				elementKind = ::dds_DynamicType_get_kind(collection.element_type);
+			::dds_TypeDescriptor_finalize(&collection);
+		} else if(kind == TK_STRUCTURE || kind == TK_UNION) {
+			const auto ret{::dds_DynamicData_get_descriptor(self, &member, id)};
+			if(ret != dds_RETCODE_OK)
+				return ret;
+			if(member.is_optional && member.type)
+				elementKind = ::dds_DynamicType_get_kind(member.type);
+			::dds_MemberDescriptor_finalize(&member);
+		}
+		// SDK의 일반 멤버 대입은 얕은 복사를 하므로 포인터를 이전하는 경우만 허용한다.
+		if(elementKind != TK_STRUCTURE && elementKind != TK_UNION && elementKind != TK_SEQUENCE &&
+		    elementKind != TK_ARRAY)
+			return dds_RETCODE_UNSUPPORTED;
+
+		return value.CloseWith([=](::dds_DynamicData* raw) {
+			const auto ret{SetDynamicDataValue(self, kind, id, raw, ::dds_DynamicData_set_complex_value)};
+			if(ret != dds_RETCODE_OK)
+				return ret;
+			// SDK는 버퍼를 대상에 저장한다. 팩토리에 등록된 원본 래퍼만 제거한다.
+			TerminateOnError(::dds_DynamicData_return_loaned_value(self, raw), "discard transferred DynamicData");
+			return dds_RETCODE_OK;
+		});
+	}
+
 	static ::dds_ReturnCode_t Delete(::dds_DynamicDataFactory* factory, dds_DynamicData& data) noexcept {
 		const auto* cleanup{data.GetDeleter()};
 		if(!cleanup)
@@ -2973,6 +3032,12 @@ inline ::dds_ReturnCode_t GetComplexValue(
 	return ret;
 }
 } // namespace detail
+
+// type은 self의 타입이다. 성공하면 value가 비워지고 실패하면 호출자가 계속 소유한다.
+inline ::dds_ReturnCode_t dds_DynamicData_set_complex_value(::dds_DynamicData* self,
+    ::dds_DynamicType* type, ::dds_MemberId_t id, dds_DynamicData&& value) noexcept {
+	return detail::DynamicDataAccess::SetComplexValue(self, type, id, value);
+}
 
 inline ::dds_ReturnCode_t dds_DynamicData_get_complex_value(
     const dds_DynamicData& self, dds_DynamicData& value, ::dds_MemberId_t id) {
@@ -3080,6 +3145,20 @@ struct SequenceItemAccess {
 			return false;
 		Transfer(value);
 		return true;
+	}
+
+	template <typename TItem, typename TSet>
+	static ::dds_ReturnCode_t SetDynamicString(::dds_DynamicData* self,
+	    ::dds_DynamicType* type, ::dds_MemberId_t id, TItem& value, TSet set) noexcept {
+		if(!self || !type || !value)
+			return dds_RETCODE_BAD_PARAMETER;
+		if(!CanTransfer(value))
+			return dds_RETCODE_PRECONDITION_NOT_MET;
+
+		const auto ret{SetDynamicDataValue(self, ::dds_DynamicType_get_kind(type), id, value.get(), set)};
+		if(ret == dds_RETCODE_OK)
+			Transfer(value);
+		return ret;
 	}
 
 	template <typename TSequence, typename TItem, typename TAdd, typename TRemove, typename TLength>
@@ -3213,6 +3292,17 @@ inline dds_Wstring SequenceItemAccess::Copy<dds_Wstring>(const uint16_t* source)
 	return raii::dds_wcsdup(source);
 }
 } // namespace detail
+
+// type은 self의 타입이다. SDK에 저장된 문자열의 소유권은 self로 이전된다.
+inline ::dds_ReturnCode_t dds_DynamicData_set_string_value(
+    ::dds_DynamicData* self, ::dds_DynamicType* type, ::dds_MemberId_t id, dds_String&& value) noexcept {
+	return detail::SequenceItemAccess::SetDynamicString(self, type, id, value, ::dds_DynamicData_set_string_value);
+}
+
+inline ::dds_ReturnCode_t dds_DynamicData_set_wstring_value(
+    ::dds_DynamicData* self, ::dds_DynamicType* type, ::dds_MemberId_t id, dds_Wstring&& value) noexcept {
+	return detail::SequenceItemAccess::SetDynamicString(self, type, id, value, ::dds_DynamicData_set_wstring_value);
+}
 
 // Copy items passed by pointer. Transfer ownership of rvalues only after successful insertion.
 #define RAII_SEQUENCE_ITEM_DEFINE(sequence_type, item_type)                                                            \
