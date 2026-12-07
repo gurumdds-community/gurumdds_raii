@@ -3033,7 +3033,6 @@ inline ::dds_ReturnCode_t GetComplexValue(
 }
 } // namespace detail
 
-// type은 self의 타입이다. 성공하면 value가 비워지고 실패하면 호출자가 계속 소유한다.
 inline ::dds_ReturnCode_t dds_DynamicData_set_complex_value(::dds_DynamicData* self,
     ::dds_DynamicType* type, ::dds_MemberId_t id, dds_DynamicData&& value) noexcept {
 	return detail::DynamicDataAccess::SetComplexValue(self, type, id, value);
