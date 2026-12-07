@@ -132,7 +132,7 @@ public:
 
 		std::lock_guard<std::mutex> lock{registry->m_mutex};
 		auto it{registry->m_registrations.find(m_entity)};
-		// 네이티브 삭제가 반환된 직후에는 다른 엔티티가 이 주소를 재사용할 수 있다.
+		// Another entity can reuse this address as soon as native deletion returns.
 		if(it != registry->m_registrations.end() && it->second == this)
 			registry->m_registrations.erase(it);
 		m_entity = nullptr;
@@ -1085,7 +1085,7 @@ struct ListenerAccess {
 			return result;
 		}
 
-		// SDK 호출 전에 조회 공간을 확보하고, 호출에 성공한 뒤 새 리스너를 공개한다.
+		// Reserve the registry slot before the SDK call and publish the listener on success.
 		const bool prepared{registration.Prepare(raw)};
 		const auto result{set(raw, &native, mask)};
 		if(result == dds_RETCODE_OK)
@@ -2788,6 +2788,7 @@ struct dds_DynamicData_deleter {
 	::dds_DynamicData* m_parent{};
 	std::shared_ptr<void> m_parentOwner;
 	std::shared_ptr<void> m_typeOwner;
+	::dds_DynamicType* m_type{};
 
 	explicit dds_DynamicData_deleter(::dds_DynamicDataFactory* factory = nullptr) noexcept
 	    : m_factory(factory) {
@@ -2819,13 +2820,11 @@ inline ::dds_ReturnCode_t SetDynamicDataValue(
 		return set(self, id, value);
 
 	const auto length{::dds_DynamicData_get_item_count(self)};
-	if(id > length)
-		return dds_RETCODE_BAD_PARAMETER;
 	const auto ret{set(self, id, value)};
 	if(ret != dds_RETCODE_OK)
 		return ret;
-	// SDK는 내부 append가 실패해도 OK를 반환할 수 있다.
-	if(id == length && ::dds_DynamicData_get_item_count(self) <= length)
+	// The SDK can report success even when an append fails.
+	if(id >= length && ::dds_DynamicData_get_item_count(self) <= length)
 		return dds_RETCODE_OUT_OF_RESOURCES;
 	return dds_RETCODE_OK;
 }
@@ -2860,22 +2859,61 @@ struct DynamicDataAccess {
 		return cleanup->m_typeOwner;
 	}
 
+	static ::dds_DynamicType* GetType(const dds_DynamicData& data) noexcept {
+		const auto* cleanup{data.GetDeleter()};
+		if(!cleanup)
+			return nullptr;
+		return cleanup->m_type;
+	}
+
+	static std::shared_ptr<::dds_DynamicType> GetLoanType(
+	    const dds_DynamicData& owner, ::dds_DynamicData* parent, ::dds_MemberId_t id) {
+		auto* type{GetType(owner)};
+		if(!type)
+			return {};
+
+		::dds_DynamicType* child{};
+		const auto kind{::dds_DynamicType_get_kind(type)};
+		if(kind == TK_SEQUENCE || kind == TK_ARRAY) {
+			::dds_TypeDescriptor descriptor{};
+			if(::dds_DynamicType_get_descriptor(type, &descriptor) == dds_RETCODE_OK)
+				std::swap(child, descriptor.element_type);
+			::dds_TypeDescriptor_finalize(&descriptor);
+		} else if(kind == TK_STRUCTURE || kind == TK_UNION) {
+			::dds_MemberDescriptor descriptor{};
+			if(::dds_DynamicData_get_descriptor(parent, &descriptor, id) == dds_RETCODE_OK)
+				std::swap(child, descriptor.type);
+			::dds_MemberDescriptor_finalize(&descriptor);
+		}
+		if(!child)
+			return {};
+		return std::shared_ptr<::dds_DynamicType>(child, [](::dds_DynamicType* raw) {
+			auto* factory{::dds_DynamicTypeBuilderFactory_get_instance()};
+			TerminateOnError(::dds_DynamicTypeBuilderFactory_delete_type(factory, raw), "delete loan type");
+		});
+	}
+
 	template <typename TAllocate>
-	static dds_DynamicData Loan(const dds_DynamicData& owner, ::dds_DynamicData* parent, TAllocate allocate) {
+	static dds_DynamicData Loan(
+	    const dds_DynamicData& owner, ::dds_DynamicData* parent, ::dds_MemberId_t id, TAllocate allocate) {
 		if(!parent)
 			return {};
 
 		dds_DynamicData_deleter cleanup;
 		cleanup.m_parent = parent;
 		cleanup.m_parentOwner = owner.GetOwner();
-		cleanup.m_typeOwner = GetTypeOwner(owner);
+		auto type{GetLoanType(owner, parent, id)};
+		cleanup.m_type = type.get();
+		cleanup.m_typeOwner = std::move(type);
 		return ResourceAccess::Create<dds_DynamicData>(allocate, std::move(cleanup));
 	}
 
-	static dds_DynamicData Clone(::dds_DynamicData* raw, std::shared_ptr<void> typeOwner) {
+	static dds_DynamicData Clone(
+	    ::dds_DynamicData* raw, std::shared_ptr<void> typeOwner, ::dds_DynamicType* type = nullptr) {
 		if(!raw)
 			return {};
 		dds_DynamicData_deleter cleanup;
+		cleanup.m_type = type;
 		cleanup.m_typeOwner = std::move(typeOwner);
 		return ResourceAccess::Create<dds_DynamicData>(
 		    [raw]() { return ::dds_DynamicData_clone(raw); }, std::move(cleanup));
@@ -2924,12 +2962,16 @@ struct DynamicDataAccess {
 	}
 
 	static ::dds_ReturnCode_t SetComplexValue(::dds_DynamicData* self,
-	    ::dds_DynamicType* type, ::dds_MemberId_t id, dds_DynamicData& value) noexcept {
-		if(!self || !type || !value)
+	    ::dds_MemberId_t id, dds_DynamicData& value) noexcept {
+		if(!self || !value)
 			return dds_RETCODE_BAD_PARAMETER;
 		if(self == value.get() || value.GetDeleter()->m_parent)
 			return dds_RETCODE_PRECONDITION_NOT_MET;
 
+		auto owner{ResourceAccess::Lookup<dds_DynamicData>(self)};
+		auto* type{GetType(owner)};
+		if(!type)
+			return dds_RETCODE_PRECONDITION_NOT_MET;
 		const auto kind{::dds_DynamicType_get_kind(type)};
 		::dds_TypeKind elementKind{};
 		::dds_TypeDescriptor collection{};
@@ -2949,7 +2991,7 @@ struct DynamicDataAccess {
 				elementKind = ::dds_DynamicType_get_kind(member.type);
 			::dds_MemberDescriptor_finalize(&member);
 		}
-		// SDK의 일반 멤버 대입은 얕은 복사를 하므로 포인터를 이전하는 경우만 허용한다.
+		// The SDK shallow-copies non-optional members. Only accept pointer transfers.
 		if(elementKind != TK_STRUCTURE && elementKind != TK_UNION && elementKind != TK_SEQUENCE &&
 		    elementKind != TK_ARRAY)
 			return dds_RETCODE_UNSUPPORTED;
@@ -2958,7 +3000,7 @@ struct DynamicDataAccess {
 			const auto ret{SetDynamicDataValue(self, kind, id, raw, ::dds_DynamicData_set_complex_value)};
 			if(ret != dds_RETCODE_OK)
 				return ret;
-			// SDK는 버퍼를 대상에 저장한다. 팩토리에 등록된 원본 래퍼만 제거한다.
+			// The destination owns the buffer. Discard only the factory-registered wrapper.
 			TerminateOnError(::dds_DynamicData_return_loaned_value(self, raw), "discard transferred DynamicData");
 			return dds_RETCODE_OK;
 		});
@@ -2999,12 +3041,12 @@ inline ::dds_ReturnCode_t dds_DynamicDataFactory_delete_data(
 
 inline dds_DynamicData dds_DynamicData_loan_value(const dds_DynamicData& self, ::dds_MemberId_t id) {
 	return detail::DynamicDataAccess::Loan(
-	    self, self.get(), [&]() { return ::dds_DynamicData_loan_value(self.get(), id); });
+	    self, self.get(), id, [&]() { return ::dds_DynamicData_loan_value(self.get(), id); });
 }
 
 inline dds_DynamicData dds_DynamicData_loan_value(::dds_DynamicData* self, ::dds_MemberId_t id) {
 	auto parent{raii::dds_DynamicData_lookup(self)};
-	return detail::DynamicDataAccess::Loan(parent, self, [=]() { return ::dds_DynamicData_loan_value(self, id); });
+	return detail::DynamicDataAccess::Loan(parent, self, id, [=]() { return ::dds_DynamicData_loan_value(self, id); });
 }
 
 namespace detail {
@@ -3016,7 +3058,7 @@ inline ::dds_ReturnCode_t GetComplexValue(
 		return dds_RETCODE_PRECONDITION_NOT_MET;
 
 	::dds_ReturnCode_t ret{};
-	auto next{DynamicDataAccess::Loan(owner, self, [&]() -> ::dds_DynamicData* {
+	auto next{DynamicDataAccess::Loan(owner, self, id, [&]() -> ::dds_DynamicData* {
 		::dds_DynamicData* raw{};
 		ret = ::dds_DynamicData_get_complex_value(self, &raw, id);
 		return raw;
@@ -3034,8 +3076,8 @@ inline ::dds_ReturnCode_t GetComplexValue(
 } // namespace detail
 
 inline ::dds_ReturnCode_t dds_DynamicData_set_complex_value(::dds_DynamicData* self,
-    ::dds_DynamicType* type, ::dds_MemberId_t id, dds_DynamicData&& value) noexcept {
-	return detail::DynamicDataAccess::SetComplexValue(self, type, id, value);
+    ::dds_MemberId_t id, dds_DynamicData&& value) noexcept {
+	return detail::DynamicDataAccess::SetComplexValue(self, id, value);
 }
 
 inline ::dds_ReturnCode_t dds_DynamicData_get_complex_value(
@@ -3148,10 +3190,15 @@ struct SequenceItemAccess {
 
 	template <typename TItem, typename TSet>
 	static ::dds_ReturnCode_t SetDynamicString(::dds_DynamicData* self,
-	    ::dds_DynamicType* type, ::dds_MemberId_t id, TItem& value, TSet set) noexcept {
-		if(!self || !type || !value)
+	    ::dds_MemberId_t id, TItem& value, TSet set) noexcept {
+		if(!self || !value)
 			return dds_RETCODE_BAD_PARAMETER;
 		if(!CanTransfer(value))
+			return dds_RETCODE_PRECONDITION_NOT_MET;
+
+		auto owner{ResourceAccess::Lookup<dds_DynamicData>(self)};
+		auto* type{DynamicDataAccess::GetType(owner)};
+		if(!type)
 			return dds_RETCODE_PRECONDITION_NOT_MET;
 
 		const auto ret{SetDynamicDataValue(self, ::dds_DynamicType_get_kind(type), id, value.get(), set)};
@@ -3292,15 +3339,15 @@ inline dds_Wstring SequenceItemAccess::Copy<dds_Wstring>(const uint16_t* source)
 }
 } // namespace detail
 
-// type은 self의 타입이다. SDK에 저장된 문자열의 소유권은 self로 이전된다.
+// On success the destination owns the string and the source handle is empty.
 inline ::dds_ReturnCode_t dds_DynamicData_set_string_value(
-    ::dds_DynamicData* self, ::dds_DynamicType* type, ::dds_MemberId_t id, dds_String&& value) noexcept {
-	return detail::SequenceItemAccess::SetDynamicString(self, type, id, value, ::dds_DynamicData_set_string_value);
+    ::dds_DynamicData* self, ::dds_MemberId_t id, dds_String&& value) noexcept {
+	return detail::SequenceItemAccess::SetDynamicString(self, id, value, ::dds_DynamicData_set_string_value);
 }
 
 inline ::dds_ReturnCode_t dds_DynamicData_set_wstring_value(
-    ::dds_DynamicData* self, ::dds_DynamicType* type, ::dds_MemberId_t id, dds_Wstring&& value) noexcept {
-	return detail::SequenceItemAccess::SetDynamicString(self, type, id, value, ::dds_DynamicData_set_wstring_value);
+    ::dds_DynamicData* self, ::dds_MemberId_t id, dds_Wstring&& value) noexcept {
+	return detail::SequenceItemAccess::SetDynamicString(self, id, value, ::dds_DynamicData_set_wstring_value);
 }
 
 // Copy items passed by pointer. Transfer ownership of rvalues only after successful insertion.
@@ -3395,6 +3442,7 @@ namespace detail {
 inline dds_DynamicData CreateDynamicData(
     ::dds_DynamicDataFactory* factory, const ::dds_DynamicType* type, std::shared_ptr<void> typeOwner) {
 	dds_DynamicData_deleter cleanup(factory);
+	cleanup.m_type = const_cast<::dds_DynamicType*>(type);
 	cleanup.m_typeOwner = std::move(typeOwner);
 	return ResourceAccess::Create<dds_DynamicData>(
 	    [=]() { return ::dds_DynamicDataFactory_create_data(factory, type); }, std::move(cleanup));
@@ -3412,12 +3460,14 @@ inline dds_DynamicData dds_DynamicDataFactory_create_data(::dds_DynamicDataFacto
 }
 
 inline dds_DynamicData dds_DynamicData_clone(const dds_DynamicData& self) {
-	return detail::DynamicDataAccess::Clone(self.get(), detail::DynamicDataAccess::GetTypeOwner(self));
+	return detail::DynamicDataAccess::Clone(
+	    self.get(), detail::DynamicDataAccess::GetTypeOwner(self), detail::DynamicDataAccess::GetType(self));
 }
 
 inline dds_DynamicData dds_DynamicData_clone(::dds_DynamicData* self) {
 	auto owner{raii::dds_DynamicData_lookup(self)};
-	return detail::DynamicDataAccess::Clone(self, detail::DynamicDataAccess::GetTypeOwner(owner));
+	return detail::DynamicDataAccess::Clone(
+	    self, detail::DynamicDataAccess::GetTypeOwner(owner), detail::DynamicDataAccess::GetType(owner));
 }
 
 inline dds_TypeSupport dds_TypeSupport_create(const char* metaStr) {
