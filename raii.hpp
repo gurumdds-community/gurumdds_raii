@@ -1270,6 +1270,16 @@ inline dds_DomainParticipant dds_DomainParticipantFactory_create_participant_w_p
 	return dds_DomainParticipant(detail::MakeRegisteredOwned<DomainParticipant>(raw));
 }
 
+inline dds_DomainParticipant dds_DomainParticipantFactory_create_participant_w_profile(
+    ::dds_DomainParticipantFactory* self,
+    ::dds_DomainId_t domainId,
+    const std::string& profileName,
+    const ::dds_DomainParticipantListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_DomainParticipantFactory_create_participant_w_profile(
+	    self, domainId, profileName.c_str(), aListener, mask);
+}
+
 // -----------------------------------------------------------------------------
 // DomainParticipant-owned entities
 // -----------------------------------------------------------------------------
@@ -1354,6 +1364,15 @@ inline dds_Topic dds_DomainParticipant_create_topic(const dds_DomainParticipant&
 	return dds_Topic(std::move(owner));
 }
 
+inline dds_Topic dds_DomainParticipant_create_topic(const dds_DomainParticipant& self,
+    const std::string& topicName,
+    const std::string& typeName,
+    const ::dds_TopicQos* qos,
+    const ::dds_TopicListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_DomainParticipant_create_topic(self, topicName.c_str(), typeName.c_str(), qos, aListener, mask);
+}
+
 inline ::dds_ReturnCode_t dds_DomainParticipant_delete_topic(const dds_DomainParticipant& self, dds_Topic& topic) {
 	std::shared_ptr<const void> retired;
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
@@ -1390,6 +1409,15 @@ inline dds_ContentFilteredTopic dds_DomainParticipant_create_contentfilteredtopi
 	    raw, detail::SharedImpl(self), detail::SharedImpl(relatedTopic)));
 }
 
+inline dds_ContentFilteredTopic dds_DomainParticipant_create_contentfilteredtopic(const dds_DomainParticipant& self,
+    const std::string& name,
+    const dds_Topic& relatedTopic,
+    const std::string& filterExpression,
+    const ::dds_StringSeq* expressionParameters) {
+	return raii::dds_DomainParticipant_create_contentfilteredtopic(
+	    self, name.c_str(), relatedTopic, filterExpression.c_str(), expressionParameters);
+}
+
 inline ::dds_ReturnCode_t dds_DomainParticipant_delete_contentfilteredtopic(
     const dds_DomainParticipant& self, dds_ContentFilteredTopic& topic) {
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
@@ -1419,6 +1447,15 @@ inline dds_MultiTopic dds_DomainParticipant_create_multitopic(const dds_DomainPa
 		return {};
 	}
 	return dds_MultiTopic(detail::MakeRegisteredOwned<MultiTopic>(raw, detail::SharedImpl(self)));
+}
+
+inline dds_MultiTopic dds_DomainParticipant_create_multitopic(const dds_DomainParticipant& self,
+    const std::string& name,
+    const std::string& typeName,
+    const std::string& subscriptionExpression,
+    const ::dds_StringSeq* expressionParameters) {
+	return raii::dds_DomainParticipant_create_multitopic(
+	    self, name.c_str(), typeName.c_str(), subscriptionExpression.c_str(), expressionParameters);
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipant_delete_multitopic(
@@ -1476,12 +1513,22 @@ inline dds_Topic dds_DomainParticipant_find_topic(
 	}
 }
 
+inline dds_Topic dds_DomainParticipant_find_topic(
+    const dds_DomainParticipant& self, const std::string& topicName, const ::dds_Duration_t* timeout) {
+	return raii::dds_DomainParticipant_find_topic(self, topicName.c_str(), timeout);
+}
+
 inline dds_TopicDescription dds_DomainParticipant_lookup_topicdescription(
     const dds_DomainParticipant& self, const char* name) {
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
 	if(!self || !name)
 		return {};
 	return detail::RegisteredDescription(::dds_DomainParticipant_lookup_topicdescription(self, name));
+}
+
+inline dds_TopicDescription dds_DomainParticipant_lookup_topicdescription(
+    const dds_DomainParticipant& self, const std::string& name) {
+	return raii::dds_DomainParticipant_lookup_topicdescription(self, name.c_str());
 }
 
 inline dds_TopicDescription dds_DomainParticipant_lookup_topicdescription_w_index(
@@ -1492,6 +1539,11 @@ inline dds_TopicDescription dds_DomainParticipant_lookup_topicdescription_w_inde
 	return detail::RegisteredDescription(::dds_DomainParticipant_lookup_topicdescription_w_index(self, name, index));
 }
 
+inline dds_TopicDescription dds_DomainParticipant_lookup_topicdescription_w_index(
+    const dds_DomainParticipant& self, const std::string& name, ::dds_UnsignedLong index) {
+	return raii::dds_DomainParticipant_lookup_topicdescription_w_index(self, name.c_str(), index);
+}
+
 inline dds_DataWriter dds_Publisher_lookup_datawriter(const dds_Publisher& self, const char* topicName) {
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
 	if(!self || !topicName)
@@ -1499,11 +1551,19 @@ inline dds_DataWriter dds_Publisher_lookup_datawriter(const dds_Publisher& self,
 	return dds_DataWriter(detail::RegisteredOwner<DataWriter>(::dds_Publisher_lookup_datawriter(self, topicName)));
 }
 
+inline dds_DataWriter dds_Publisher_lookup_datawriter(const dds_Publisher& self, const std::string& topicName) {
+	return raii::dds_Publisher_lookup_datawriter(self, topicName.c_str());
+}
+
 inline dds_DataReader dds_Subscriber_lookup_datareader(const dds_Subscriber& self, const char* topicName) {
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
 	if(!self || !topicName)
 		return {};
 	return dds_DataReader(detail::RegisteredOwner<DataReader>(::dds_Subscriber_lookup_datareader(self, topicName)));
+}
+
+inline dds_DataReader dds_Subscriber_lookup_datareader(const dds_Subscriber& self, const std::string& topicName) {
+	return raii::dds_Subscriber_lookup_datareader(self, topicName.c_str());
 }
 
 inline dds_DataWriter dds_Publisher_get_contained_datawriter_by_name(const dds_Publisher& self, char* name) {
@@ -1514,12 +1574,24 @@ inline dds_DataWriter dds_Publisher_get_contained_datawriter_by_name(const dds_P
 	    detail::RegisteredOwner<DataWriter>(::dds_Publisher_get_contained_datawriter_by_name(self, name)));
 }
 
+inline dds_DataWriter dds_Publisher_get_contained_datawriter_by_name(const dds_Publisher& self, const std::string& name) {
+	std::vector<char> buffer(name.begin(), name.end());
+	buffer.push_back('\0');
+	return raii::dds_Publisher_get_contained_datawriter_by_name(self, buffer.data());
+}
+
 inline dds_DataReader dds_Subscriber_get_contained_datareader_by_name(const dds_Subscriber& self, char* name) {
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
 	if(!self || !name)
 		return {};
 	return dds_DataReader(
 	    detail::RegisteredOwner<DataReader>(::dds_Subscriber_get_contained_datareader_by_name(self, name)));
+}
+
+inline dds_DataReader dds_Subscriber_get_contained_datareader_by_name(const dds_Subscriber& self, const std::string& name) {
+	std::vector<char> buffer(name.begin(), name.end());
+	buffer.push_back('\0');
+	return raii::dds_Subscriber_get_contained_datareader_by_name(self, buffer.data());
 }
 
 // -----------------------------------------------------------------------------
@@ -1571,6 +1643,14 @@ inline dds_DataWriter dds_Publisher_create_datawriter_w_profile(const dds_Publis
 	    detail::MakeRegisteredOwned<DataWriter>(raw, detail::SharedImpl(self), detail::SharedImpl(aTopic)));
 }
 
+inline dds_DataWriter dds_Publisher_create_datawriter_w_profile(const dds_Publisher& self,
+    const dds_Topic& aTopic,
+    const std::string& profileName,
+    const ::dds_DataWriterListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_Publisher_create_datawriter_w_profile(self, aTopic, profileName.c_str(), aListener, mask);
+}
+
 // Endpoints retain managed topics. Callers keep externally owned topics alive.
 inline dds_DataWriter dds_Publisher_create_datawriter(const dds_Publisher& self,
     const ::dds_Topic* aTopic,
@@ -1616,6 +1696,14 @@ inline dds_DataWriter dds_Publisher_create_datawriter_w_profile(const dds_Publis
 		return {};
 	}
 	return dds_DataWriter(detail::MakeRegisteredOwned<DataWriter>(raw, detail::SharedImpl(self), topicOwner));
+}
+
+inline dds_DataWriter dds_Publisher_create_datawriter_w_profile(const dds_Publisher& self,
+    const ::dds_Topic* aTopic,
+    const std::string& profileName,
+    const ::dds_DataWriterListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_Publisher_create_datawriter_w_profile(self, aTopic, profileName.c_str(), aListener, mask);
 }
 
 inline ::dds_ReturnCode_t dds_Publisher_delete_datawriter(const dds_Publisher& self, dds_DataWriter& aDatawriter) {
@@ -1707,6 +1795,14 @@ inline dds_DataReader dds_Subscriber_create_datareader_w_profile(const dds_Subsc
 	    detail::MakeRegisteredOwned<DataReader>(raw, detail::SharedImpl(self), detail::SharedImpl(aTopic)));
 }
 
+inline dds_DataReader dds_Subscriber_create_datareader_w_profile(const dds_Subscriber& self,
+    const dds_Topic& aTopic,
+    const std::string& profileName,
+    const ::dds_DataReaderListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_Subscriber_create_datareader_w_profile(self, aTopic, profileName.c_str(), aListener, mask);
+}
+
 inline dds_DataReader dds_Subscriber_create_datareader(const dds_Subscriber& self,
     const dds_TopicDescription& aTopic,
     const ::dds_DataReaderQos* qos,
@@ -1765,6 +1861,14 @@ inline dds_DataReader dds_Subscriber_create_datareader_w_profile(const dds_Subsc
 	return dds_DataReader(detail::MakeRegisteredOwned<DataReader>(raw, detail::SharedImpl(self), topicOwner));
 }
 
+inline dds_DataReader dds_Subscriber_create_datareader_w_profile(const dds_Subscriber& self,
+    const ::dds_Topic* aTopic,
+    const std::string& profileName,
+    const ::dds_DataReaderListener* aListener,
+    ::dds_StatusMask mask) {
+	return raii::dds_Subscriber_create_datareader_w_profile(self, aTopic, profileName.c_str(), aListener, mask);
+}
+
 inline ::dds_ReturnCode_t dds_Subscriber_delete_datareader(const dds_Subscriber& self, dds_DataReader& aDatareader) {
 	std::shared_ptr<const void> retired;
 	auto lifecycleLock = detail::LockLifecycle(detail::SharedImpl(self));
@@ -1813,6 +1917,16 @@ inline dds_QueryCondition dds_DataReader_create_querycondition(const dds_DataRea
 		return {};
 	}
 	return dds_QueryCondition(detail::MakeOwned<QueryCondition>(raw, detail::SharedImpl(self)));
+}
+
+inline dds_QueryCondition dds_DataReader_create_querycondition(const dds_DataReader& self,
+    ::dds_SampleStateMask sampleStates,
+    ::dds_ViewStateMask viewStates,
+    ::dds_InstanceStateMask instanceStates,
+    const std::string& queryExpression,
+    const ::dds_StringSeq* queryParameters) {
+	return raii::dds_DataReader_create_querycondition(
+	    self, sampleStates, viewStates, instanceStates, queryExpression.c_str(), queryParameters);
 }
 
 inline ::dds_ReturnCode_t dds_DataReader_delete_readcondition(
@@ -2223,6 +2337,18 @@ struct ResourceAccess {
 
 struct SequenceLoanAccess {
 	template <typename TSequence>
+	static void MarkRetainedItems(TSequence& sequence) noexcept {
+		if(sequence)
+			sequence.m_state->m_retainsSequenceItems = true;
+	}
+
+	template <typename TSequence>
+	static bool RetainsItems(typename TSequence::native_type* raw) {
+		const auto sequence{ResourceAccess::Lookup<TSequence>(raw)};
+		return sequence && sequence.m_state->m_retainsSequenceItems;
+	}
+
+	template <typename TSequence>
 	static std::shared_ptr<SequenceLoan> Active(const TSequence& sequence) noexcept {
 		if(!sequence.m_state || !sequence.m_state->m_loan || !sequence.m_state->m_loan->m_active)
 			return {};
@@ -2282,6 +2408,40 @@ struct SequenceLoanAccess {
 	}                                                                                                                  \
 	}
 
+struct dds_DataSeq_deleter {
+	bool m_ownsDeliveredTypes{false};
+
+	::dds_ReturnCode_t operator()(::dds_DataSeq* raw) const noexcept {
+		if(m_ownsDeliveredTypes) {
+			for(auto remaining{::dds_DataSeq_length(raw)}; remaining != 0; --remaining) {
+				auto* support{static_cast<::dds_DynamicTypeSupport*>(::dds_DataSeq_remove(raw, remaining - 1))};
+				if(support)
+					detail::TerminateOnError(
+					    ::dds_DynamicTypeSupport_delete_type_support(support), "delivered type cleanup");
+			}
+		}
+		::dds_DataSeq_delete(raw);
+		return dds_RETCODE_OK;
+	}
+};
+
+using dds_DataSeq = Resource<::dds_DataSeq, dds_DataSeq_deleter>;
+
+inline dds_DataSeq dds_DataSeq_create(uint32_t capacity) {
+	return dds_DataSeq::Create([capacity]() { return ::dds_DataSeq_create(capacity); });
+}
+
+inline dds_DataSeq dds_DataSeq_clone(::dds_DataSeq* sequence) {
+	if(detail::SequenceLoanAccess::Active<dds_DataSeq>(sequence) ||
+	    detail::SequenceLoanAccess::RetainsItems<dds_DataSeq>(sequence))
+		return {};
+	return dds_DataSeq::Create([sequence]() { return ::dds_DataSeq_clone(sequence); });
+}
+
+inline void dds_DataSeq_delete(dds_DataSeq& sequence) noexcept {
+	sequence.reset();
+}
+
 #define RAII_SEQUENCE_DEFINE(seq_type, check_loan)                                                                     \
 	struct seq_type##_deleter {                                                                                        \
 		::dds_ReturnCode_t operator()(::seq_type* raw) const noexcept {                                                \
@@ -2308,7 +2468,6 @@ RAII_SEQUENCE_DEFINE(dds_DataReaderSeq, false)
 RAII_SEQUENCE_DEFINE(dds_DataWriterSeq, false)
 RAII_SEQUENCE_DEFINE(dds_ConditionSeq, false)
 RAII_SEQUENCE_DEFINE(dds_SampleInfoSeq, true)
-RAII_SEQUENCE_DEFINE(dds_DataSeq, true)
 RAII_SEQUENCE_DEFINE(dds_DataRepresentationIdSeq, false)
 RAII_SEQUENCE_DEFINE(dds_PropertySeq, false)
 RAII_SEQUENCE_DEFINE(dds_TagSeq, false)
@@ -2623,10 +2782,20 @@ inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_participant_qos_from_
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_participant_qos_from_profile(
+    const std::string& profileName, dds_DomainParticipantQos& qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_participant_qos_from_profile(profileName.c_str(), qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_participant_qos_from_profile(
     const char* profileName, dds_DomainParticipantQos* qos) noexcept {
 	if(!qos)
 		return dds_RETCODE_BAD_PARAMETER;
 	return raii::dds_DomainParticipantFactory_get_participant_qos_from_profile(profileName, *qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_participant_qos_from_profile(
+    const std::string& profileName, dds_DomainParticipantQos* qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_participant_qos_from_profile(profileName.c_str(), qos);
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datawriter_qos_from_profile(
@@ -2639,10 +2808,20 @@ inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datawriter_qos_from_p
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datawriter_qos_from_profile(
+    const std::string& profileName, dds_DataWriterQos& qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_datawriter_qos_from_profile(profileName.c_str(), qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datawriter_qos_from_profile(
     const char* profileName, dds_DataWriterQos* qos) noexcept {
 	if(!qos)
 		return dds_RETCODE_BAD_PARAMETER;
 	return raii::dds_DomainParticipantFactory_get_datawriter_qos_from_profile(profileName, *qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datawriter_qos_from_profile(
+    const std::string& profileName, dds_DataWriterQos* qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_datawriter_qos_from_profile(profileName.c_str(), qos);
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datareader_qos_from_profile(
@@ -2655,10 +2834,20 @@ inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datareader_qos_from_p
 }
 
 inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datareader_qos_from_profile(
+    const std::string& profileName, dds_DataReaderQos& qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_datareader_qos_from_profile(profileName.c_str(), qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datareader_qos_from_profile(
     const char* profileName, dds_DataReaderQos* qos) noexcept {
 	if(!qos)
 		return dds_RETCODE_BAD_PARAMETER;
 	return raii::dds_DomainParticipantFactory_get_datareader_qos_from_profile(profileName, *qos);
+}
+
+inline ::dds_ReturnCode_t dds_DomainParticipantFactory_get_datareader_qos_from_profile(
+    const std::string& profileName, dds_DataReaderQos* qos) noexcept {
+	return raii::dds_DomainParticipantFactory_get_datareader_qos_from_profile(profileName.c_str(), qos);
 }
 
 #define RAII_DESCRIPTOR_DEFINE(type)                                                                                   \
@@ -3018,10 +3207,6 @@ struct DynamicDataAccess {
 };
 } // namespace detail
 
-inline dds_DynamicData dds_DynamicData_lookup(::dds_DynamicData* raw) {
-	return detail::ResourceAccess::Lookup<dds_DynamicData>(raw);
-}
-
 inline dds_DynamicDataSeq dds_DynamicDataSeq_clone(::dds_DynamicDataSeq* sequence) {
 	auto loan{detail::SequenceLoanAccess::Active<dds_DynamicDataSeq>(sequence)};
 	if(loan)
@@ -3045,7 +3230,7 @@ inline dds_DynamicData dds_DynamicData_loan_value(const dds_DynamicData& self, :
 }
 
 inline dds_DynamicData dds_DynamicData_loan_value(::dds_DynamicData* self, ::dds_MemberId_t id) {
-	auto parent{raii::dds_DynamicData_lookup(self)};
+	auto parent{detail::ResourceAccess::Lookup<dds_DynamicData>(self)};
 	return detail::DynamicDataAccess::Loan(parent, self, id, [=]() { return ::dds_DynamicData_loan_value(self, id); });
 }
 
@@ -3087,7 +3272,7 @@ inline ::dds_ReturnCode_t dds_DynamicData_get_complex_value(
 
 inline ::dds_ReturnCode_t dds_DynamicData_get_complex_value(
     ::dds_DynamicData* self, dds_DynamicData& value, ::dds_MemberId_t id) {
-	return detail::GetComplexValue(self, raii::dds_DynamicData_lookup(self), value, id);
+	return detail::GetComplexValue(self, detail::ResourceAccess::Lookup<dds_DynamicData>(self), value, id);
 }
 
 using ::dds_DynamicData_get_complex_value;
@@ -3167,6 +3352,10 @@ inline dds_Memory dds_calloc(size_t count, size_t size) {
 
 inline dds_String dds_strdup(const char* str) {
 	return dds_String::Create([=]() { return ::dds_strdup(str); });
+}
+
+inline dds_String dds_strdup(const std::string& str) {
+	return raii::dds_strdup(str.c_str());
 }
 
 using dds_Wstring = Resource<uint16_t, dds_Memory_deleter>;
@@ -3465,13 +3654,17 @@ inline dds_DynamicData dds_DynamicData_clone(const dds_DynamicData& self) {
 }
 
 inline dds_DynamicData dds_DynamicData_clone(::dds_DynamicData* self) {
-	auto owner{raii::dds_DynamicData_lookup(self)};
+	auto owner{detail::ResourceAccess::Lookup<dds_DynamicData>(self)};
 	return detail::DynamicDataAccess::Clone(
 	    self, detail::DynamicDataAccess::GetTypeOwner(owner), detail::DynamicDataAccess::GetType(owner));
 }
 
 inline dds_TypeSupport dds_TypeSupport_create(const char* metaStr) {
 	return detail::ResourceAccess::Create<dds_TypeSupport>([&]() { return ::dds_TypeSupport_create(metaStr); });
+}
+
+inline dds_TypeSupport dds_TypeSupport_create(const std::string& metaStr) {
+	return raii::dds_TypeSupport_create(metaStr.c_str());
 }
 
 inline dds_TypeSupport dds_TypeSupport_create2(const char** metaStrArray, uint32_t metaStrArrayLen) {
@@ -3481,6 +3674,10 @@ inline dds_TypeSupport dds_TypeSupport_create2(const char** metaStrArray, uint32
 
 inline dds_TypeSupport dds_TypeSupport_early_create(const char* metaStr) {
 	return detail::ResourceAccess::Create<dds_TypeSupport>([&]() { return ::dds_TypeSupport_early_create(metaStr); });
+}
+
+inline dds_TypeSupport dds_TypeSupport_early_create(const std::string& metaStr) {
+	return raii::dds_TypeSupport_early_create(metaStr.c_str());
 }
 
 inline dds_TypeSupport dds_TypeSupport_early_create2(const char** metaStrArray, uint32_t metaStrArrayLen) {
@@ -3569,6 +3766,12 @@ inline dds_String dds_TypeSupport_extract_metastring(::dds_TypeSupport* self) {
 inline dds_DynamicTypeSupport dds_DynamicTypeSupport_create_type_support_with_metastring(char* metastring) {
 	return detail::DynamicDataAccess::CreateSupport(
 	    [metastring]() { return ::dds_DynamicTypeSupport_create_type_support_with_metastring(metastring); });
+}
+
+inline dds_DynamicTypeSupport dds_DynamicTypeSupport_create_type_support_with_metastring(const std::string& metastring) {
+	std::vector<char> buffer(metastring.begin(), metastring.end());
+	buffer.push_back('\0');
+	return raii::dds_DynamicTypeSupport_create_type_support_with_metastring(buffer.data());
 }
 
 inline dds_String dds_DomainParticipantQos_dump_as_string(::dds_DomainParticipantQos* qos) {
@@ -4669,34 +4872,22 @@ inline ::dds_InstanceHandle_t dds_DynamicDataReader_lookup_instance(
 	return ::dds_DynamicDataReader_lookup_instance(self, data);
 }
 
-// Unlike entity lookups, the SDK allocates this sequence AND its type supports.
-// Return individual move-only owners and release the native sequence here.
-inline std::vector<dds_DynamicTypeSupport> dds_DomainParticipant_lookup_delivered_types(
+// The returned sequence owns the discovered TypeSupports that remain in it.
+inline dds_DataSeq dds_DomainParticipant_lookup_delivered_types(
     const dds_DomainParticipant& self, const char* typeName) {
 	if(!self || !typeName)
 		return {};
-	auto cleanup = [](::dds_DataSeq* sequence) {
-		if(!sequence)
-			return;
-		while(::dds_DataSeq_length(sequence) != 0) {
-			auto support = static_cast<::dds_DynamicTypeSupport*>(::dds_DataSeq_remove(sequence, 0));
-			if(support)
-				detail::TerminateOnError(
-				    ::dds_DynamicTypeSupport_delete_type_support(support), "delivered type cleanup");
-		}
-		::dds_DataSeq_delete(sequence);
-	};
-	std::unique_ptr<::dds_DataSeq, decltype(cleanup)> sequence(
-	    ::dds_DomainParticipant_lookup_delivered_types(self, typeName), cleanup);
-	std::vector<dds_DynamicTypeSupport> result;
-	if(!sequence)
-		return result;
-	result.reserve(::dds_DataSeq_length(sequence.get()));
-	while(::dds_DataSeq_length(sequence.get()) != 0) {
-		result.push_back(detail::DynamicDataAccess::CreateSupport(
-		    [&]() { return static_cast<::dds_DynamicTypeSupport*>(::dds_DataSeq_remove(sequence.get(), 0)); }));
-	}
+	dds_DataSeq_deleter cleanup;
+	cleanup.m_ownsDeliveredTypes = true;
+	auto result{detail::ResourceAccess::Create<dds_DataSeq>(
+	    [&]() { return ::dds_DomainParticipant_lookup_delivered_types(self, typeName); }, cleanup)};
+	detail::SequenceLoanAccess::MarkRetainedItems(result);
 	return result;
+}
+
+inline dds_DataSeq dds_DomainParticipant_lookup_delivered_types(
+    const dds_DomainParticipant& self, const std::string& typeName) {
+	return raii::dds_DomainParticipant_lookup_delivered_types(self, typeName.c_str());
 }
 
 } // namespace raii
