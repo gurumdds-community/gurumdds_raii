@@ -3576,6 +3576,11 @@ inline ::dds_ReturnCode_t dds_DynamicData_set_wstring_value(
 	}
 
 RAII_SEQUENCE_ITEM_DEFINE(dds_StringSeq, dds_String)
+
+inline bool dds_StringSeq_add(dds_StringSeq& sequence, const std::string& value) {
+	return raii::dds_StringSeq_add(sequence, value.c_str());
+}
+
 RAII_SEQUENCE_ITEM_DEFINE(dds_WstringSeq, dds_Wstring)
 RAII_SEQUENCE_ITEM_DEFINE(dds_PropertySeq, dds_Property_t)
 RAII_SEQUENCE_ITEM_DEFINE(dds_BinaryPropertySeq, dds_BinaryProperty_t)
